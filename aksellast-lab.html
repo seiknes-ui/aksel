@@ -84,6 +84,11 @@ select,input[type=number],input[type=text]{background:var(--surface);border:1px 
 .pill .dot{width:9px;height:9px;border-radius:50%;background:currentColor}
 .kpi{display:flex;gap:6px;align-items:baseline;color:var(--muted)}
 .kpi b{color:var(--ink);font-family:var(--f-mono);font-weight:600}
+.kpi.over b{color:var(--bad)}
+.head-act{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.head-act .hint{margin:0}
+.pay-free{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--surface-2);border:1px solid var(--line)}
+.pay-free b{font-family:var(--f-mono);font-weight:600}
 .stage-scroll{overflow-x:auto;border-radius:8px;background:var(--surface-2)}
 #stage{display:block;width:100%;min-width:760px;height:auto;user-select:none;-webkit-user-select:none}
 .legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.85rem;color:var(--muted);margin-top:8px}
@@ -195,6 +200,15 @@ tr.bad .v,tr.neg .v{color:var(--bad);font-weight:600}
 .ltp-src b{font-family:var(--f-mono);font-weight:600}
 .tag{display:inline-block;font-size:.72rem;font-weight:500;padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--surface);white-space:nowrap;vertical-align:1px}
 .tag.vk{border-color:var(--steel);color:var(--steel)}
+.tare-sec p{max-width:80ch}
+.tare-svg{display:block;width:100%;height:auto;max-height:360px;margin-top:10px;border-radius:8px;background:var(--surface-2)}
+.k-w{--kc:var(--c-egen)}
+.tw .ar{fill:none;stroke:var(--kc);stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.tw text{fill:var(--kc);text-anchor:middle;font-family:var(--f-mono);font-weight:600;font-size:34px}
+.tw text.nm{fill:var(--muted);font-family:var(--f-body);font-weight:400;font-size:28px}
+.tw circle{fill:var(--kc)}
+.tare-calc{margin:10px 0 0;padding-left:1.3em;display:flex;flex-direction:column;gap:6px;max-width:80ch}
+.tare-calc b{font-family:var(--f-mono);font-weight:600}
 .tag.vl{border-color:var(--warn);color:var(--warn)}
 .cmp{color:var(--muted);font-size:.82rem;font-weight:400}
 details>summary{cursor:pointer;font-family:var(--f-display);font-weight:700;font-size:1.25rem;list-style-position:outside}
@@ -269,6 +283,10 @@ footer p{margin:4px 0}
     <div class="ltp-cards" id="ltpBox"></div>
   </section>
 
+  <section class="panel tare-sec">
+    <details><summary>Hvorfor er egenvekten til semitraileren delt i to?</summary><div id="tareDemo"></div></details>
+  </section>
+
   <div class="grid">
     <section class="panel" aria-labelledby="resTitle">
       <div class="panel-head"><h2 id="resTitle">Kontroll</h2><p class="hint">Laveste grense gjelder (▸).</p></div>
@@ -276,7 +294,7 @@ footer p{margin:4px 0}
       <ul class="warns" id="warns"></ul>
     </section>
     <section class="panel" aria-labelledby="itTitle">
-      <div class="panel-head"><h2 id="itTitle">Last</h2><p class="hint" id="cargoSum"></p></div>
+      <div class="panel-head"><h2 id="itTitle">Last</h2><div class="head-act"><p class="hint" id="cargoSum"></p><button type="button" class="btn ghost" id="clearAll">Fjern all last</button></div></div>
       <div class="items" id="items"></div>
     </section>
   </div>
@@ -462,7 +480,7 @@ function loadPreset(id,o={}){
   state={preset:id,bk:o.bk??(state?state.bk:0),road:state?state.road:1950,
     truck:{cfg:'tri',steer2:true,...clone(p.truck),...(o.truck||{})},trailer:p.trailer?{...clone(p.trailer),...(o.trailer||{})}:null,
     items:(o.items??p.items).map(mkItem)};
-  selected=null;quizAns={};
+  selected=null;quizAns={};tareX=null;
   fixFifth();
   normalize();
   $('#preset').value=id;
@@ -860,7 +878,7 @@ function freeSpot(len,unit){
 /* ---------- utdata ---------- */
 function render(){
   const r=compute(state);
-  drawStage(r);renderStatus(r);renderResults(r);renderLtp(r);renderSteps(r);updateChallenge(r);updateRule(r);updateItemPos();
+  drawStage(r);renderStatus(r);renderResults(r);renderLtp(r);renderTareDemo(r);renderSteps(r);updateChallenge(r);updateRule(r);updateItemPos();updatePayFree(r);
 }
 function renderStatus(r){
   const s=state,bk=BK[s.bk].id;
@@ -868,7 +886,21 @@ function renderStatus(r){
   const pill=r.ok?`<span class="pill ok"><span class="dot"></span>Lovlig lastet for ${bk}</span>`
     :`<span class="pill bad"><span class="dot"></span>${r.bad} ${r.bad===1?'grense':'grenser'} overskredet</span>`;
   $('#statusRow').innerHTML=pill+
-    `<span class="kpi">${s.trailer?'Vogntogvekt':'Totalvekt'} <b>${tS(tot)} t</b></span><span class="kpi">Last <b>${tS(r.cargo)} t</b></span><span class="kpi">Lengde <b>${mS(r.g.total)}</b></span>`;
+    `<span class="kpi">${s.trailer?'Vogntogvekt':'Totalvekt'} <b>${tS(tot)} t</b></span><span class="kpi">Last <b>${tS(r.cargo)} t</b></span>${payKpi(r)}<span class="kpi">Lengde <b>${mS(r.g.total)}</b></span>`;
+}
+// Tillatt nyttelast for hele kjøretøyet: samme tall som LTP-formelen og lasteplanen bruker.
+// null når det ikke er noe lasteplan, eller når en oppgave skjuler tall eleven skal regne ut.
+function payload(r){
+  const s=state;
+  if(!geom(s).decks.length)return null;
+  const c=CH.find(c=>c.id===activeCh);if(c&&c.hide&&c.hide.length)return null;
+  if(s.trailer){const p=loadPlan(r);return {pay:p.tog.pay,bil:p.bil.pay,trl:p.trl.pay};}
+  const l=ltpFor(r,'truck');return {pay:l?l.pay:0};
+}
+function payKpi(r){
+  const p=payload(r);if(!p)return '';
+  const free=p.pay-r.cargo;
+  return `<span class="kpi">Nyttelast <b>${tS(p.pay)} t</b></span><span class="kpi${free<0?' over':''}">${free<0?'Over med':'Ledig'} <b>${tS(Math.abs(free))} t</b></span>`;
 }
 function renderResults(r){
   let h='<thead><tr><th>Hva</th><th style="text-align:right">Faktisk</th><th>Grense</th><th>Utnyttelse</th></tr></thead><tbody>';
@@ -951,6 +983,61 @@ function renderSteps(r){
   $('#steps').innerHTML=h;
 }
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
+
+/* ---------- hvorfor egenvekten til semitraileren er delt i to ---------- */
+let tareX=null; // tyngdepunkt for tom semitrailer (cm bak king-pin); null = som i vognkortet
+function tareSplit(r){
+  const tr=state.trailer,W=sum(tr.tare),A=r.g.R.x2,x0=tr.tare[1]*A/W;
+  const x=tareX==null?x0:clamp(tareX,0,A),rear=W*x/A;
+  return {W,A,x0,x,rear,front:W-rear};
+}
+function renderTareDemo(r){
+  const el=$('#tareDemo'),tr=state.trailer;
+  if(!tr||tr.kind!=='semi'){
+    if(el.dataset.mode==='none')return;
+    el.dataset.mode='none';
+    el.innerHTML=`<p class="hint">Velg et vogntog med semitrailer for å se demonstrasjonen.</p><button class="btn ghost" type="button" id="tareLoad">Vis med trekkbil + semitrailer</button>`;
+    $('#tareLoad').addEventListener('click',()=>{activeCh=null;loadPreset('tb2s3');renderChShell();render();});
+    return;
+  }
+  if(el.dataset.mode!=='semi'){
+    el.dataset.mode='semi';
+    el.innerHTML=`<p>Semitraileren har ingen framaksel. Fremst hviler den på trekkbilens svingskive (king-pin), bak står den på sin egen boggi. Egenvekten er tyngden av hele den tomme semitraileren, og den fordeler seg på de to støttepunktene akkurat som en last. Derfor står egenvekten i vognkortet delt i to: <b>egenvekt foran</b> (på king-pin) og <b>egenvekt bak</b> (på boggien).</p>
+      <p class="hint">Flytt tyngdepunktet til den tomme semitraileren og se hvordan fordelingen endrer seg.</p>
+      <svg class="tare-svg" id="tareSvg" role="img" aria-label="Tom semitrailer med egenvekt fordelt på king-pin og boggi"></svg>
+      <div class="fifth-ctl"><label class="field" style="flex:1 1 260px"><span class="label">Tyngdepunkt for tom semitrailer: <span id="tareXv"></span> bak king-pin</span><input id="tareX" type="range" step="1" min="0"></label>
+        <button class="btn ghost" id="tareReset" type="button">Tilbake til vognkortet</button>
+        <button class="btn" id="tareApply" type="button">Bruk i vognkortet</button></div>
+      <ol class="tare-calc" id="tareNums"></ol>`;
+    $('#tareX').addEventListener('input',e=>{tareX=+e.target.value;renderTareDemo(compute(state));});
+    $('#tareReset').addEventListener('click',()=>{tareX=null;renderTareDemo(compute(state));});
+    $('#tareApply').addEventListener('click',()=>{
+      const d=tareSplit(compute(state)),rear=Math.round(d.rear/10)*10;
+      tr.tare=[d.W-rear,rear];tareX=null;renderVK();normalize();render();
+    });
+  }
+  const d=tareSplit(r),R=r.g.R,a0=R.ax[0],aN=R.ax[R.ax.length-1],X0=tr.deck[0]-300,X1=tr.deck[1]+120;
+  const sl=$('#tareX');sl.max=String(Math.round(d.A));if(document.activeElement!==sl)sl.value=String(Math.round(d.x));
+  $('#tareXv').textContent=mS(d.x);
+  const up=(x,y0,y1)=>`<path class="ar" d="M${x} ${y0}V${y1}M${x-16} ${y1+18}L${x} ${y1-2}L${x+16} ${y1+18}"/>`;
+  let o=`<line class="ground" x1="${X0}" x2="${X1}" y1="0" y2="0"/>`;
+  o+=`<rect class="chassis" x="150" y="-142" width="12" height="80"/><rect class="chassis" x="${a0-80}" y="-142" width="${aN-a0+160}" height="44" rx="4"/>`;
+  o+=`<rect class="deck" x="${tr.deck[0]}" y="-170" width="${tr.deck[1]-tr.deck[0]}" height="30" rx="3"/>`;
+  o+=`<path class="fifth" d="M-70 -124H70L30 -62H-30Z"/><circle class="hitch" cx="0" cy="-131" r="11"/>`;
+  o+=`<text class="dim-t" x="-90" y="-80" style="text-anchor:end">Svingskive</text>`;
+  R.ax.forEach(a=>o+=wheel(a));
+  o+=`<g class="tw k-w"><circle cx="${d.x}" cy="-155" r="12"/><path class="ar" d="M${d.x} -350V-182M${d.x-16} -200L${d.x} -180L${d.x+16} -200"/><text x="${d.x}" y="-365">Egenvekt ${kgS(d.W)}</text></g>`;
+  o+=`<g class="tw k-f">${up(0,110,-58)}<text x="0" y="150">${kgS(d.front)}</text><text class="nm" x="0" y="185">foran (king-pin)</text></g>`;
+  o+=`<g class="tw k-p">${up(d.A,110,6)}<text x="${d.A}" y="150">${kgS(d.rear)}</text><text class="nm" x="${d.A}" y="185">bak (boggi)</text></g>`;
+  o+=dim(0,d.x,250,`a = ${mS(d.x)}`,'',true)+dim(0,d.A,325,`A = ${mS(d.A)}`,'',true);
+  const svgEl=$('#tareSvg');svgEl.setAttribute('viewBox',`${X0} -410 ${X1-X0} 760`);svgEl.innerHTML=o;
+  const carry=Math.min(truckCarry(r),r.coupRow.lim),left=carry-d.front,same=Math.abs(d.x-d.x0)<0.5;
+  $('#tareNums').innerHTML=`
+    <li>Vognkortet: egenvekt foran ${kgS(tr.tare[0])} + bak ${kgS(tr.tare[1])} = ${kgS(d.W)}. Da ligger tyngdepunktet til den tomme semitraileren egenvekt bak × A ÷ egenvekt = ${nb(tr.tare[1])} × ${nb(d.A/100,2)} ÷ ${nb(d.W)} = <b>${mS(d.x0)}</b> bak king-pin.${same?'':` Nå har du flyttet det til ${mS(d.x)}.`}</li>
+    <li>Bak (boggi) = egenvekt × a ÷ A = ${nb(d.W)} × ${nb(d.x/100,2)} ÷ ${nb(d.A/100,2)} = <b>${kgS(d.rear)}</b></li>
+    <li>Foran (king-pin) = egenvekt − bak = ${nb(d.W)} − ${nb(d.rear)} = <b>${kgS(d.front)}</b></li>
+    <li>Egenvekten foran hviler på trekkbilens svingskive. Trekkbilen kan bære ${kgS(carry)} der svingskiva står nå, så det er <b>${kgS(Math.max(0,left))}</b> igjen til nyttelast foran${left<0?' (egenvekten alene er for tung)':''}. Jo lenger fram tyngdepunktet til semitraileren ligger, jo mindre last får plass foran.</li>`;
+}
 
 /* ---------- LTP-formelen med fargekodede tall ---------- */
 const vkTag='<span class="tag vk">Vognkort</span>',planTag='<span class="tag">Lasteplan</span>';
@@ -1089,7 +1176,8 @@ $('#addRow').addEventListener('click',e=>{
 
 function renderItems(){
   const s=state,el=$('#items');
-  if(!s.items.length){el.innerHTML='<p class="empty">Ingen last. Bruk knappene under bildet for å legge til.</p>';return;}
+  $('#clearAll').disabled=!s.items.length;
+  if(!s.items.length){el.innerHTML='<p class="pay-free" id="payFree" hidden></p><p class="empty">Ingen last. Bruk knappene under bildet for å legge til.</p>';return;}
   const both=s.truck.kind==='lastebil'&&s.trailer;
   el.innerHTML=s.items.map(it=>`<div class="item-row${selected===it.id?' sel':''}" data-id="${it.id}">
     <span class="sw" style="background:var(--c-${it.cat})"></span>
@@ -1106,6 +1194,19 @@ function updateItemPos(){
   });
   $('#cargoSum').textContent=`${s.items.length} kolli · ${kgS(sum(s.items.map(i=>i.kg)))}`;
 }
+// Når kjøretøyet er tomt: vis hvor mye det kan lastes med.
+function updatePayFree(r){
+  const el=$('#payFree');if(!el)return;
+  const p=payload(r);el.hidden=!p;if(!p)return;
+  const tr=state.trailer,semi=tr&&tr.kind==='semi';
+  const u=tr?` (${semi?'trekkbil og semi foran':esc(r.uT.toLowerCase())} ${kgS(p.bil)} + ${semi?'semitrailer bak':esc(r.uR.toLowerCase())} ${kgS(p.trl)}${p.bil+p.trl>p.pay?', begrenset av vogntogvekten':''})`:'';
+  el.innerHTML=`Tilgjengelig nyttelast: <b>${kgS(p.pay)}</b>${u}.`;
+}
+$('#clearAll').addEventListener('click',()=>{
+  if(!state.items.length)return;
+  state.items=[];selected=null;
+  renderItems();render();
+});
 function highlightItems(){document.querySelectorAll('#items .item-row').forEach(r=>r.classList.toggle('sel',+r.dataset.id===selected));}
 $('#items').addEventListener('click',e=>{
   const row=e.target.closest('.item-row');if(!row)return;
